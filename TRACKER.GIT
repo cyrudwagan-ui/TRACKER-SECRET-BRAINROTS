@@ -1,0 +1,120 @@
+local brainrotSecretWebhook = "https://discord.com/api/webhooks/1418915358378823780/LHURPh5Jz3Sst-w15a3wSRQYTh-lnqmFLPZJOQoo27ASkGdsSsL8IXPYP3TPRGnJXGuh"
+
+local function getBrainrotType(name)
+    if brainrotGodPrices[name] then return "god" end
+    if brainrotSecretPrices[name] then return "secret" end
+    return nil
+end
+
+local function getColorByType(brainrotType)
+    if brainrotType == "god" then return Color3.fromRGB(0, 255, 0) end
+    if brainrotType == "secret" then return Color3.fromRGB(255, 0, 0) end
+    return Color3.fromRGB(255, 255, 255)
+end
+
+local function formatPrice(n)
+    if n >= 1e6 then return tostring(math.floor(n / 1e5) / 10) .. "M"
+    elseif n >= 1e3 then return tostring(math.floor(n / 1e2) / 10) .. "K"
+    else return tostring(n) end
+end
+
+local function sendWebhook(name, btype, price, jobId, placeId, mutation, players)
+    local webhookUrl = btype == "god" and brainrotGodWebhook or brainrotSecretWebhook
+    if not webhookUrl or webhookUrl == "" then return end
+    local now = os.date("!%Y-%m-%d %H:%M:%S")
+    local mobileScript = string.format('game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s")', placeId, jobId or "")
+    local joinLink = string.format("https://fern.wtf/joiner?placeId=%d&gameInstanceId=%s", placeId, jobId or "")
+    local embed = {
+        title = "ðŸ§  New Pet Found - " .. (now or "Unknown Time"),
+        color = btype == "god" and 65280 or 16711680,
+        fields = {
+            { name = "Pets", value = tostring(name or "Unknown"), inline = true },
+            { name = "Players", value = tostring(players or 0), inline = true },
+            { name = "Script For mobile (click to copy):", value = "```lua\n" .. mobileScript .. "\n```" },
+            { name = "Join Link:", value = joinLink },
+            { name = "Job ID", value = tostring(jobId or "Unknown") }
+        }
+    }
+    local success, payload = pcall(function()
+        return HttpService:JSONEncode({ embeds = { embed } })
+    end)
+    if not success then
+        warn("Gagal mengenkode JSON untuk webhook: " .. tostring(payload))
+        return
+    end
+    local req = (syn and syn.request) or http_request or request
+    if req then
+        pcall(function()
+            req({
+                Url = webhookUrl,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = payload
+            })
+        end)
+    else
+        warn("Fungsi HTTP tidak tersedia untuk mengirim webhook.")
+    end
+end
+
+local function createESP(model)
+    if not model:IsA("Model") or model:FindFirstChild("ESP") then return end
+    local head = model:FindFirstChildWhichIsA("BasePart")
+    if not head then return end
+    local name = model.Name
+    local btype = getBrainrotType(name)
+    if not btype then return end
+    local basePrice = brainrotGodPrices[name] or brainrotSecretPrices[name]
+    if not basePrice then return end
+    local mutation = model:GetAttribute("Mutation")
+    local multiplier = mutation and mutationMultipliers[mutation] or 1
+    local finalPrice = math.floor(basePrice * multiplier)
+    local formattedPrice = formatPrice(finalPrice)
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ESP"
+    highlight.Adornee = model
+    highlight.FillColor = getColorByType(btype)
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.FillTransparency = 0.4
+    highlight.OutlineTransparency = 0
+    highlight.Parent = model
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP"
+    billboard.Adornee = head
+    billboard.Size = UDim2.new(0, 160, 0, 50)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = model
+    local text = Instance.new("TextLabel")
+    text.Size = UDim2.new(1, 0, 1, 0)
+    text.BackgroundTransparency = 1
+    text.TextColor3 = getColorByType(btype)
+    text.TextStrokeTransparency = 0
+    text.TextScaled = true
+    text.Text = string.format("%s\nðŸ’°: %s/s | ðŸ§ª: %s", name, formattedPrice, mutation or "0")
+    text.Parent = billboard
+    if not model:GetAttribute("WebhookSent") then
+        model:SetAttribute("WebhookSent", true)
+        sendWebhook(name, btype, formattedPrice, game.JobId, game.PlaceId, mutation or "None", #Players:GetPlayers())
+    end
+    task.spawn(function()
+        while model and model.Parent and model:FindFirstChild("ESP") do
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player.Character and model:IsDescendantOf(player.Character) then
+                    for _, v in ipairs(model:GetChildren()) do
+                        if v:IsA("Highlight") or v:IsA("BillboardGui") then
+                            v:Destroy()
+                        end
+                    end
+                    return
+                end
+            end
+            task.wait(0.5)
+        end
+    end)
+end
+
+local function scanAllBrainrots()
+    for _, obj in pairs(workspace:GetChildren()) do
+        if brainrotESPEnabled then createESP(obj) end
+    end
+end
